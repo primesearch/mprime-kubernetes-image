@@ -129,7 +129,7 @@ jobs:
 
       - name: Extract metadata (tags, labels) for Docker
         id: meta
-        uses: docker/metadata-action@9ec57ed1fcdbf14dcef7dfbe97b2010124a938b7
+        uses: docker/metadata-action@38d2f68abb9955e8b30af2ace5aec695a04d87ba
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           # The release or custom tag validated above, plus :latest when this is the newest release (a floating
