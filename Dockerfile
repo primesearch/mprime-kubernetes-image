@@ -31,6 +31,7 @@ ARG MPRIME_SOURCE_ARM64
 # hadolint ignore=DL3020
 ADD --unpack=false ${MPRIME_SOURCE_ARM64} /mprime.tar.gz
 
+# hadolint ignore=DL3006
 FROM src-${TARGETARCH} AS src
 
 # ---------------------------------------------------------------------------
