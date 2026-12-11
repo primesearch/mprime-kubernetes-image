@@ -1,0 +1,159 @@
+name: Build and push image
+
+on:
+  # A release is a git tag v<mprime version>b<build>-<revision>, e.g. v31.07b02-1. It publishes the image
+  # tag 31.07b02-1 and must match the mprime version pinned in the Dockerfile (see scripts/check-tag.sh).
+  # Release tags are never moved: for a rebuild of the same mprime build, tag the next revision (-2, ...).
+  push:
+    tags: ['v*']
+  # Build from custom mprime tarballs, e.g. an experimental build or the generic C implementation for
+  # another architecture. Pushed under the tag you give (which must not look like a release tag).
+  # Called by update-mprime.yaml, whose pushes of a tag cannot trigger the push event above.
+  workflow_call:
+    inputs:
+      release_tag:
+        description: 'Release tag to publish, e.g. v31.07b02-1 (must already exist)'
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Image tag, e.g. exp-1 (required; must not look like 31.07b02-1)'
+        required: true
+      source_amd64:
+        description: 'amd64 mprime .tar.gz URL (empty = the Dockerfile default)'
+        required: false
+        default: ''
+      sha256_amd64:
+        description: 'SHA-256 of the amd64 tarball (empty = skip check; only used with source_amd64)'
+        required: false
+        default: ''
+      source_arm64:
+        description: 'arm64 mprime .tar.gz URL (empty = use repository variable MPRIME_SOURCE_ARM64, if any)'
+        required: false
+        default: ''
+      sha256_arm64:
+        description: 'SHA-256 of the arm64 tarball (empty = skip check)'
+        required: false
+        default: ''
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yaml
+    with:
+      ref: ${{ inputs.release_tag }}
+
+  build-and-push-image:
+    needs: ci
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.release_tag || github.ref }}
+          fetch-depth: 0   # all release tags, to tell whether this one is the newest
+
+      - name: Decide platforms and build arguments
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          IN_SRC_AMD64: ${{ inputs.source_amd64 }}
+          IN_SHA_AMD64: ${{ inputs.sha256_amd64 }}
+          IN_SRC_ARM64: ${{ inputs.source_arm64 }}
+          IN_SHA_ARM64: ${{ inputs.sha256_arm64 }}
+          VAR_SRC_ARM64: ${{ vars.MPRIME_SOURCE_ARM64 }}
+          VAR_SHA_ARM64: ${{ vars.MPRIME_SHA256_ARM64 }}
+        run: |
+          set -eu
+          custom=false
+          if [ -n "$RELEASE_TAG" ]; then
+            image_tag=$(scripts/check-tag.sh release "$RELEASE_TAG")
+          elif [ "$EVENT" = workflow_dispatch ]; then
+            custom=true
+            image_tag=$(scripts/check-tag.sh custom "$INPUT_TAG")
+          else
+            image_tag=$(scripts/check-tag.sh release "$REF_NAME")
+          fi
+          src_arm64=$IN_SRC_ARM64; sha_arm64=$IN_SHA_ARM64
+          if [ -z "$src_arm64" ]; then src_arm64=$VAR_SRC_ARM64; sha_arm64=$VAR_SHA_ARM64; fi
+          platforms=linux/amd64
+          if [ -n "$src_arm64" ]; then platforms="$platforms,linux/arm64"; fi
+          {
+            echo "platforms=$platforms"
+            echo "custom=$custom"
+            echo "image_tag=$image_tag"
+            echo "args<<EOF"
+            if [ -n "$IN_SRC_AMD64" ]; then
+              echo "MPRIME_SOURCE_AMD64=$IN_SRC_AMD64"
+              echo "MPRIME_SHA256_AMD64=$IN_SHA_AMD64"
+            fi
+            if [ -n "$src_arm64" ]; then
+              echo "MPRIME_SOURCE_ARM64=$src_arm64"
+              echo "MPRIME_SHA256_ARM64=$sha_arm64"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Is this the newest release? (only then does it also become :latest)
+        id: newest
+        env:
+          CUSTOM: ${{ steps.plan.outputs.custom }}
+          IMAGE_TAG: ${{ steps.plan.outputs.image_tag }}
+        run: |
+          if [ "$CUSTOM" = true ]; then echo "is_newest=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "is_newest=$(git tag -l 'v*' | scripts/check-tag.sh newest "$IMAGE_TAG")" >> "$GITHUB_OUTPUT"
+
+      - name: Login to container registry
+        uses: docker/login-action@65b78e6e13532edd9afa3aa52ac7964289d1a9c1
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata (tags, labels) for Docker
+        id: meta
+        uses: docker/metadata-action@9ec57ed1fcdbf14dcef7dfbe97b2010124a938b7
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          # The release or custom tag validated above, plus :latest when this is the newest release (a floating
+          # convenience tag for people who just want the newest; pin the exact tag for anything that matters).
+          tags: |
+            type=raw,value=${{ steps.plan.outputs.image_tag }}
+            type=raw,value=latest,enable=${{ steps.newest.outputs.is_newest }}
+          flavor: |
+            latest=false   # only the explicit rule above may create :latest
+
+      - name: Build and push Docker image
+        id: push
+        uses: docker/build-push-action@f2a1d5e99d037542a71f64918e516c093c6f3fc4
+        with:
+          context: .
+          platforms: ${{ steps.plan.outputs.platforms }}
+          build-args: ${{ steps.plan.outputs.args }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+      - name: Generate artifact attestation
+        uses: actions/attest-build-provenance@v1
+        with:
+          subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

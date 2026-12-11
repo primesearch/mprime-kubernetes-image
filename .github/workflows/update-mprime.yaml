@@ -1,0 +1,90 @@
+name: Update mprime and release
+
+# Fully automatic: when download.mersenne.ca lists a newer build of the pinned major version, this
+# updates the Dockerfile pins, runs CI on the result, merges it to the default branch, tags the release
+# (v<mprime version>b<build>-1) and publishes the image. Nothing is published unless CI passes.
+# A new major version is never followed automatically: edit MPRIME_MAJOR yourself.
+#
+# Requires that this workflow may push to the default branch and push tags (if the branch is protected,
+# allow GitHub Actions to bypass it).
+
+on:
+  schedule:
+    - cron: '23 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+  attestations: write
+  id-token: write
+
+concurrency:
+  group: update-mprime
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.update.outputs.changed }}
+      tag: ${{ steps.update.outputs.tag }}
+      branch: ${{ steps.push.outputs.branch }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Look for a newer build and update the Dockerfile pins
+        id: update
+        run: scripts/update-mprime.sh | tee -a "$GITHUB_OUTPUT"
+
+      - name: Push the change to a branch for testing
+        id: push
+        if: steps.update.outputs.changed == 'true'
+        env:
+          TAG: ${{ steps.update.outputs.tag }}
+          VERSION: ${{ steps.update.outputs.version }}
+          BUILD: ${{ steps.update.outputs.build }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/v${TAG}-1" >/dev/null || git ls-remote --exit-code --tags origin "v${TAG}-1" >/dev/null 2>&1; then
+            echo "release v${TAG}-1 already exists; nothing to do"; echo "branch=" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          branch="mprime-update/$TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "Update mprime to $VERSION ($BUILD)"
+          git push --force origin "$branch"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+  ci:
+    needs: update
+    if: needs.update.outputs.branch != ''
+    uses: ./.github/workflows/ci.yaml
+    with:
+      ref: ${{ needs.update.outputs.branch }}
+
+  publish:
+    needs: [update, ci]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Merge the tested change and tag the release
+        env:
+          BRANCH: ${{ needs.update.outputs.branch }}
+          TAG: ${{ needs.update.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git merge --ff-only "origin/$BRANCH"   # fails (and publishes nothing) if the default branch moved meanwhile
+          git tag "v${TAG}-1"
+          git push origin HEAD "v${TAG}-1"
+          git push origin --delete "$BRANCH"
+
+  release:
+    needs: [update, publish]
+    uses: ./.github/workflows/release.yaml
+    with:
+      release_tag: v${{ needs.update.outputs.tag }}-1

@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Git ref to test (default: the triggering ref)'
+        type: string
+        default: ''
+  # Weekly: rebuild and scan the current Dockerfile. A failing Trivy scan means a base image fix is
+  # available: cut the next revision (e.g. v31.07b02-2). Published tags are never rebuilt in place.
+  schedule:
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+      - name: shellcheck
+        run: shellcheck entrypoint.sh autoconfig.sh scripts/*.sh tests/*.sh
+      - name: actionlint
+        uses: docker://rhysd/actionlint:latest
+        with:
+          args: -color
+
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: autoconfig tests (fake sysfs/cgroup trees)
+        run: |
+          tests/run.sh
+          tests/tag.sh
+          tests/update.sh
+
+  build-and-smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: docker/setup-buildx-action@v3
+      - name: Build (not pushed)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          push: false
+          tags: mprime-smoke:ci
+      - name: Smoke test
+        run: tests/smoke.sh mprime-smoke:ci
+      - name: Trivy scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: mprime-smoke:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
