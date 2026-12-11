@@ -121,7 +121,7 @@ jobs:
           echo "is_newest=$(git tag -l 'v*' | scripts/check-tag.sh newest "$IMAGE_TAG")" >> "$GITHUB_OUTPUT"
 
       - name: Login to container registry
-        uses: docker/login-action@65b78e6e13532edd9afa3aa52ac7964289d1a9c1
+        uses: docker/login-action@d07b870523fba3075ee6323a6332c990e4ec6017
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
