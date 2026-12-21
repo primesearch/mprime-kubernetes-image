@@ -22,7 +22,7 @@ FROM scratch AS src-amd64
 ARG MPRIME_MAJOR
 ARG MPRIME_VERSION
 ARG MPRIME_BUILD
-ARG MPRIME_SOURCE_AMD64=https://download.mersenne.ca/gimps/v${MPRIME_MAJOR}/${MPRIME_VERSION}/${MPRIME_BUILD}.linux64.tar.gz
+ARG MPRIME_SOURCE_AMD64=https://www.mersenne.org/download/software/v${MPRIME_MAJOR}/${MPRIME_VERSION}/${MPRIME_BUILD}.linux64.tar.gz
 # hadolint ignore=DL3020
 ADD --unpack=false ${MPRIME_SOURCE_AMD64} /mprime.tar.gz
 

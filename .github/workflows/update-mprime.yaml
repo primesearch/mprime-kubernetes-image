@@ -1,6 +1,6 @@
 name: Update mprime and release
 
-# Fully automatic: when download.mersenne.ca lists a newer build of the pinned major version, this
+# Fully automatic: when www.mersenne.org lists a newer build of the pinned major version, this
 # updates the Dockerfile pins, runs CI on the result, merges it to the default branch, tags the release
 # (v<mprime version>b<build>-1) and publishes the image. Nothing is published unless CI passes.
 # A new major version is never followed automatically: edit MPRIME_MAJOR yourself.

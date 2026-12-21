@@ -77,9 +77,9 @@ The newest release also carries a floating `latest` tag, for people who just wan
 exact tag for anything where the build matters. Custom builds never get `latest`.
 
 Keeping up with mprime: `update-mprime.yaml` runs daily and is fully automatic. It fetches two small directory
-listings from download.mersenne.ca and does nothing unless a newer build of the pinned major version exists (a
+listings from www.mersenne.org and does nothing unless a newer build of the pinned major version exists (a
 new major is a deliberate edit of `MPRIME_MAJOR`). If there is one, it downloads it, checks it against the
-listing's MD5, computes the SHA-256 pin, commits the new pins to a branch and runs CI on it. Only if CI passes
+listing's file size, computes the SHA-256 pin, commits the new pins to a branch and runs CI on it. Only if CI passes
 does it fast-forward the default branch, tag `v<version>b<build>-1` and publish the image (and `:latest`). A
 failure anywhere publishes nothing. It needs permission to push to the default branch and push tags (if the
 branch is protected, allow GitHub Actions to bypass it). You can also run it by hand under Actions.

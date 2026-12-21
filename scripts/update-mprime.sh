@@ -16,7 +16,7 @@ cur_tag=$(DOCKERFILE=$DOCKERFILE "$HERE/check-tag.sh" expected)
 
 latest=$(MPRIME_MAJOR=$cur_major "$HERE/latest-mprime.sh")
 get() { sed -n "s/^$1=//p" <<< "$latest"; }
-build=$(get build); minor=$(get minor); url=$(get url); md5=$(get md5)
+build=$(get build); minor=$(get minor); url=$(get url); size=$(get size)
 
 # Same build, or an older one: nothing to do (never downgrade if the mirror lags or drops a file).
 newer=$(printf '%s\n%s\n' "$cur_build" "$build" | sort -V | tail -1)
@@ -31,8 +31,8 @@ fi
 
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 if [ -n "${MPRIME_TARBALL:-}" ]; then cp "$MPRIME_TARBALL" "$work/m.tgz"; else curl -fsSL --retry 3 -o "$work/m.tgz" "$url"; fi
-# The listing's MD5 only catches a corrupt download; the SHA-256 we pin is computed here.
-[ "$(md5sum "$work/m.tgz" | cut -d' ' -f1)" = "$md5" ] || { echo "download does not match the MD5 in the listing" >&2; exit 1; }
+# The listing's size only catches a truncated or wrong download; the SHA-256 we pin is computed here.
+[ "$(stat -c %s "$work/m.tgz")" = "$size" ] || { echo "download does not match the size in the listing" >&2; exit 1; }
 listing=$(tar tzf "$work/m.tgz")   # not piped to grep -q: its early exit would trip pipefail
 grep -qx 'mprime' <<< "$listing" || { echo "tarball has no mprime binary" >&2; exit 1; }
 sha=$(sha256sum "$work/m.tgz" | cut -d' ' -f1)
