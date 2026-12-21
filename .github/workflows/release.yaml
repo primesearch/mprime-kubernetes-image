@@ -121,7 +121,7 @@ jobs:
           echo "is_newest=$(git tag -l 'v*' | scripts/check-tag.sh newest "$IMAGE_TAG")" >> "$GITHUB_OUTPUT"
 
       - name: Login to container registry
-        uses: docker/login-action@65b78e6e13532edd9afa3aa52ac7964289d1a9c1
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -129,7 +129,7 @@ jobs:
 
       - name: Extract metadata (tags, labels) for Docker
         id: meta
-        uses: docker/metadata-action@9ec57ed1fcdbf14dcef7dfbe97b2010124a938b7
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           # The release or custom tag validated above, plus :latest when this is the newest release (a floating
@@ -137,8 +137,10 @@ jobs:
           tags: |
             type=raw,value=${{ steps.plan.outputs.image_tag }}
             type=raw,value=latest,enable=${{ steps.newest.outputs.is_newest }}
+          # Only the explicit rule above may create :latest. (No comment inside the value: since v6,
+          # metadata-action keeps a mid-line # as part of the value.)
           flavor: |
-            latest=false   # only the explicit rule above may create :latest
+            latest=false
 
       - name: Build and push Docker image
         id: push
