@@ -11,7 +11,7 @@ on:
   # Weekly: rebuild and scan the current Dockerfile. A failing Trivy scan means a base image fix is
   # available: cut the next revision (e.g. v31.07b02-2). Published tags are never rebuilt in place.
   schedule:
-    - cron: '17 4 * * 1'
+    - cron: '17 4 * * 3'   # Wednesdays 04:17 UTC
 
 permissions:
   contents: read
